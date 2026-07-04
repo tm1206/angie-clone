@@ -22,3 +22,26 @@ body {
 .mirror {
   transform: scaleX(-1);
 }
+
+@keyframes pop {
+  from {
+    transform: scale(1.6);
+    opacity: 0.3;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes flash {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.shutter-flash {
+  animation: flash 0.6s ease-out forwards;
+}
