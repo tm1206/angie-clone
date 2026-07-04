@@ -565,10 +565,15 @@ export function useBooth(
       const myEntries = state[s.myId] ?? [];
       if (myEntries.length > 1) {
         // sessionStorage was cloned via tab-duplicate: same identity twice.
-        s.phase = "duplicate_tab";
-        void s.channel.untrack();
-        render();
-        return;
+        // Only the NEWER tab backs off, so duplicating a tab can't kick the
+        // original out of the booth.
+        const oldest = Math.min(...myEntries.map((e) => e.joinedAt));
+        if (s.meta.joinedAt > oldest) {
+          s.phase = "duplicate_tab";
+          void s.channel.untrack();
+          render();
+          return;
+        }
       }
 
       const metas: PresenceMeta[] = Object.values(state)
