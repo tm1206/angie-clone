@@ -149,6 +149,13 @@ export function useBooth(
     retryConnect: () => {},
   });
 
+  // Tolerate an unstable getVideo identity (e.g. an inline arrow): the
+  // engine reads through this ref, so only roomId can restart it.
+  const getVideoRef = useRef(getVideo);
+  useEffect(() => {
+    getVideoRef.current = getVideo;
+  }, [getVideo]);
+
   useEffect(() => {
     const myId = getClientId(roomId);
     // All protocol state lives in one mutable bag so broadcast/presence
@@ -365,7 +372,7 @@ export function useBooth(
       a.fired = true;
       cancelCountdownTimers(a);
 
-      const video = getVideo();
+      const video = getVideoRef.current();
       const canvas = video ? grabFrame(video) : null;
       if (!canvas) {
         void send({ type: "capture_failed", from: s.myId, captureId: a.captureId });
@@ -884,9 +891,9 @@ export function useBooth(
       if (s.channel && supabase) void supabase.removeChannel(s.channel);
       s.channel = null;
     };
-    // getVideo must be referentially stable (useWebcam guarantees this);
-    // only a room change tears the whole engine down.
-  }, [roomId, getVideo]);
+    // Only a room change tears the whole engine down.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomId]);
 
   return {
     ...ui,
