@@ -31,6 +31,14 @@ directly between the two browsers over a realtime channel.
 talking over an in-memory fake of Supabase Realtime, covering the handshake,
 aborts, disconnects, and frame exchange.
 
+`npm run test:e2e` goes further: it boots the actual app plus a local mock
+Supabase server that speaks the real Phoenix wire protocol (REST RPCs,
+presence, binary broadcast frames), then drives two headless Chromium
+browsers with fake webcams through the entire flow — create → share → pair →
+ready → synced countdown → capture → identical strips on both sides — plus
+third-client rejection and refresh-mid-countdown recovery. No cloud
+credentials needed.
+
 ## How it works / design notes
 
 ### Sync correctness

@@ -117,8 +117,12 @@ interface BoothBag {
   partnerId: ClientId | null;
   partnerReady: boolean;
   partnerPresent: boolean;
+  /** joinedAt of the partner's current session; a change means they
+   * reloaded (same clientId, fresh state). */
+  partnerJoinedAt: number | null;
   leaderId: ClientId | null;
   graceTimer?: ReturnType<typeof setTimeout>;
+  abortDebounce?: ReturnType<typeof setTimeout>;
   clock: ClockSync;
   pingTimer?: ReturnType<typeof setTimeout>;
   active: ActiveCapture | null;
@@ -175,6 +179,7 @@ export function useBooth(
       partnerId: null,
       partnerReady: false,
       partnerPresent: false,
+      partnerJoinedAt: null,
       leaderId: null,
       clock: new ClockSync(),
       active: null,
@@ -528,6 +533,7 @@ export function useBooth(
       s.partnerId = null;
       s.partnerReady = false;
       s.partnerPresent = false;
+      s.partnerJoinedAt = null;
       s.clock.reset();
       s.meta.pairedWith = null;
       if (s.meta.ready) s.meta.ready = false;
@@ -544,9 +550,16 @@ export function useBooth(
     const onPartnerMissing = () => {
       s.partnerPresent = false;
       s.partnerReady = false;
-      if (s.active && !s.active.fired) {
-        // Can't have a synced shutter with half a pair.
-        abortLocal("partner_left");
+      if (s.active && !s.active.fired && !s.abortDebounce) {
+        // Can't have a synced shutter with half a pair — but a presence
+        // UPDATE can arrive as leave+join back to back, so debounce briefly
+        // instead of aborting on the first missing sync.
+        s.abortDebounce = setTimeout(() => {
+          s.abortDebounce = undefined;
+          if (s.active && !s.active.fired && !s.partnerPresent) {
+            abortLocal("partner_left");
+          }
+        }, 500);
       }
       if (!s.graceTimer) {
         const graceMs = s.phase === "exchanging" ? EXCHANGE_GRACE_MS : PAIR_GRACE_MS;
@@ -576,8 +589,11 @@ export function useBooth(
         }
       }
 
+      // Take the LAST meta per key: Phoenix appends the newest join at the
+      // end, and some server/client combinations briefly leave a stale meta
+      // behind on presence updates — the newest one is the truth.
       const metas: PresenceMeta[] = Object.values(state)
-        .map((entries) => entries[0])
+        .map((entries) => entries[entries.length - 1])
         .filter(Boolean)
         .map((m) => ({
           clientId: m.clientId,
@@ -630,6 +646,22 @@ export function useBooth(
         }
         const returned = !s.partnerPresent;
         clearGrace();
+        if (s.abortDebounce) {
+          clearTimeout(s.abortDebounce);
+          s.abortDebounce = undefined;
+        }
+        // Same clientId but a new joinedAt = the partner reloaded. Their
+        // countdown/ready state is gone even though presence barely
+        // blipped, so treat an in-flight countdown as broken.
+        if (
+          s.partnerJoinedAt !== null &&
+          s.partnerJoinedAt !== partnerMeta.joinedAt &&
+          s.active &&
+          !s.active.fired
+        ) {
+          abortLocal("partner_left");
+        }
+        s.partnerJoinedAt = partnerMeta.joinedAt;
         s.partnerPresent = true;
         s.partnerReady = partnerMeta.ready;
         if (returned && s.clock.sampleCount === 0) startPings();
@@ -892,6 +924,7 @@ export function useBooth(
       stopRequestTimer();
       if (s.noticeTimer) clearTimeout(s.noticeTimer);
       if (s.reconnectTimer) clearTimeout(s.reconnectTimer);
+      if (s.abortDebounce) clearTimeout(s.abortDebounce);
       const supabase = getSupabase();
       if (s.channel && supabase) void supabase.removeChannel(s.channel);
       s.channel = null;

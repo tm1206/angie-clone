@@ -313,7 +313,9 @@ describe("countdown + capture", () => {
     const { a, b } = await pairUp();
     await bothReady(a, b);
     await b.unmount();
-    await flush(100);
+    // the abort is debounced ~500ms so a leave+join presence UPDATE
+    // (partner re-tracking) can't false-abort a countdown
+    await flush(700);
     expect(a.state().phase).toBe("waiting");
     expect(a.state().notice).toMatch(/disconnected/i);
     await flush(5000);
